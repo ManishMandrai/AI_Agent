@@ -1,227 +1,161 @@
-# WhatsApp AI Agent
+<div align="center">
 
-A Node.js backend that turns a WhatsApp Business number into an AI-powered customer-support and sales assistant. It receives customer messages through the **WhatsApp Business Cloud API**, generates replies with an LLM via **Groq**, and sends them back, with conversation memory, multilingual replies, and human-like typing behavior.
+# 🤖 WhatsApp AI Agent
 
-Everything about a business (identity, services, tone, example replies) lives in a single config file, so the same codebase can be reused for a new client without touching the core code.
+### Stop losing customers on WhatsApp.
+An AI assistant on your existing WhatsApp number that answers customers in seconds, 24×7, in **Hindi, English and Hinglish**.
 
----
+[![Website](https://img.shields.io/badge/🌐_manishai.xyz-6C8EEF?style=for-the-badge)](https://manishai.xyz)
+[![Email](https://img.shields.io/badge/hello@manishai.xyz-EA4335?style=for-the-badge&logo=gmail&logoColor=white)](mailto:hello@manishai.xyz)
 
-## Features
+![Node](https://img.shields.io/badge/Node.js_18+-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express_5-000000?style=flat-square&logo=express&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-F55036?style=flat-square)
+![WhatsApp](https://img.shields.io/badge/WhatsApp_Cloud_API-25D366?style=flat-square&logo=whatsapp&logoColor=white)
 
-- **WhatsApp Cloud API integration**: Meta webhook verification, incoming message handling, replies, and typing indicators.
-- **LLM-powered replies**: uses Groq's API (default model: `openai/gpt-oss-120b`, configurable via env var).
-- **Config-driven personas**: the system prompt is generated from a per-business file. Behavior rules are generic, business facts are swappable.
-- **Multilingual**: replies in the customer's own language *and script*: English, Hindi (Devanagari), or Hinglish (Hindi in Roman letters). Switches if the customer switches.
-- **Conversation memory**: per-customer history with a message cap and an inactivity TTL, plus periodic cleanup.
-- **Human-like replies**: shows the WhatsApp "typing…" indicator and delays each reply based on its length (with jitter). Time already spent waiting on the LLM counts toward the delay.
-- **Owner controls**: the admin number can send `#pause` / `#resume` over WhatsApp to turn automatic replies off or on.
-- **Compliance pages**: serves `/privacy`, `/terms`, and `/data-deletion` pages (generated from the business file), which Meta requires when you take a WhatsApp app live.
-- **Fast webhook acknowledgement**: responds `200` to Meta immediately and processes messages afterward, so Meta doesn't retry deliveries.
+</div>
 
 ---
 
-## How it works
+## 💼 For Businesses
+
+A customer messages at 11 pm and the reply comes next morning, by which time they've bought elsewhere. Your team answers "rate kya hai?" fifty times a day. This assistant fixes that.
+
+It replies with **your prices, your offers, your tone**, and you can pause it any time to take over a chat.
+
+| Business | Customer says | The assistant |
+|---|---|---|
+| 🏪 **Shop / Manufacturer** | "Rate kya hai? Bulk milega?" | Shares prices, asks quantity and city |
+| 🏥 **Clinic / Service** | "Kal appointment mil sakta hai?" | Answers timings and availability |
+| 🏢 **Corporate / B2B** | "Need a quote for 500 units." | Collects company and requirement |
+
+**Same codebase, trained on your business.** Everything about a business lives in one config file, so a new client needs no core code changes.
+
+> **Built per client:** lead capture, bookings, follow-ups and daily summaries are set up as add-ons for a client, and are not part of this open-source core yet (see [Roadmap](#-roadmap)). Details at [manishai.xyz](https://manishai.xyz).
+
+---
+
+## ✨ Features
+
+- **WhatsApp Cloud API**: webhook verification, incoming messages, replies, typing indicator
+- **LLM replies via Groq**: default model `openai/gpt-oss-120b`, set with `AI_MODEL`
+- **Config-driven persona**: the system prompt is generated from a per-business file
+- **Multilingual**: replies in the customer's language and script (English, Hindi in Devanagari, Hinglish), and switches when they do
+- **Conversation memory**: per-customer history with a message cap, inactivity TTL and periodic cleanup
+- **Human-like timing**: typing indicator plus a length-based delay with jitter, minus time already spent waiting on the LLM
+- **Owner controls**: the admin number sends `#pause` / `#resume` to turn auto-replies off or on
+- **Meta compliance pages**: `/privacy`, `/terms`, `/data-deletion`, generated from the business file
+- **Fast webhook ack**: returns `200` to Meta immediately and processes afterward, so Meta doesn't retry
+
+---
+
+## ⚙️ How It Works
 
 ```
-Customer ──► WhatsApp ──► Meta Cloud API ──► POST /webhook (Express)
-                                                   │
-                                          handleMessage (bot.js)
-                                     ┌─────────────┼───────────────┐
-                                     ▼             ▼               ▼
-                               memory.js       ai.js (Groq)    whatsapp.js
-                           (per-customer     (system prompt   (typing indicator
-                              history)        + history)       + send reply)
+Customer ─► WhatsApp ─► Meta Cloud API ─► POST /webhook (Express)
+                                               │
+                                       handleMessage (bot.js)
+                                ┌──────────────┼───────────────┐
+                                ▼              ▼               ▼
+                           memory.js      ai.js (Groq)     whatsapp.js
+                        (chat history)   (prompt + history) (typing + send)
 ```
 
-1. Meta sends a message event to `POST /webhook`; the server replies `200` right away.
-2. `bot.js` ignores non-text messages, checks for admin commands, and respects the paused state.
-3. The message is added to that customer's history, and the typing indicator is shown.
-4. `ai.js` sends the system prompt plus recent history to Groq and gets a reply.
+1. Meta posts a message event to `/webhook`, and the server answers `200` at once.
+2. `bot.js` skips non-text messages, handles admin commands and respects the paused state.
+3. The message goes into that customer's history and the typing indicator is shown.
+4. `ai.js` sends the system prompt plus recent history to Groq.
 5. After a length-based delay, the reply is sent through the Graph API and saved to memory.
-
----
-
-## Project structure
 
 ```
 .
-├── server.js          # Express app: webhook verification/receiver, legal pages, health check
-├── bot.js             # Handles one incoming message: admin commands, memory, AI call, typing delay
-├── ai.js              # Groq client: system prompt + history -> reply text
-├── prompt.js          # Builds the system prompt from the business file
-├── memory.js          # In-memory, per-customer chat history with TTL and cleanup
-├── whatsapp.js        # Graph API helpers: send message, typing indicator
-├── pages.js           # Generates privacy / terms / data-deletion HTML pages
-├── send-test.js       # One-off script to verify your WhatsApp credentials work
-└── business/
-    ├── index.js       # Loads the business file named by the BUSINESS env var
-    └── manishai.js    # Example business config (copy this for a new client)
+├── server.js        # Express app: webhook, legal pages, health check
+├── bot.js           # One incoming message: commands, memory, AI call, typing delay
+├── ai.js            # Groq client: prompt + history -> reply
+├── prompt.js        # Builds the system prompt from the business file
+├── memory.js        # In-memory history with TTL and cleanup
+├── whatsapp.js      # Graph API helpers: send message, typing indicator
+├── pages.js         # Privacy / terms / data-deletion HTML
+├── send-test.js     # Verifies your WhatsApp credentials
+└── business/        # index.js loader + manishai.js example config
 ```
 
 ---
 
-## Prerequisites
+## 🚀 Quick Start
 
-- **Node.js 18+** (uses the built-in `fetch`; Express 5)
-- A **Meta developer account** with a WhatsApp Business app set up (phone number ID + access token)
-- A **Groq API key** ([console.groq.com](https://console.groq.com))
-- A publicly reachable HTTPS URL for the webhook (a deployed server, or a tunnel such as ngrok while developing)
-
----
-
-## Setup
+**Needs:** Node.js 18+, a Meta WhatsApp Business app (phone number ID and access token), a [Groq API key](https://console.groq.com), and a public HTTPS URL (a deployed server, or ngrok in development).
 
 ```bash
 git clone https://github.com/ManishMandrai/AI_Agent.git
-cd AI_Agent
-npm install
+cd AI_Agent && npm install
+npm start          # or: npm run dev (auto-restart)
 ```
 
-Create a `.env` file in the project root:
+Create a `.env`:
 
 ```env
-# Server
-PORT=3000
-BUSINESS=manishai                  # loads business/manishai.js
-
-# WhatsApp Cloud API
-WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
-WHATSAPP_ACCESS_TOKEN=your_access_token
-WHATSAPP_WEBHOOK_VERIFY_TOKEN=any_secret_string_you_choose
-GRAPH_API_VERSION=v21.0            # use a current Graph API version
-ADMIN_WHATSAPP_NUMBER=91XXXXXXXXXX # number allowed to send #pause / #resume
-
-# AI
-GROQ_API_KEY=your_groq_api_key
-AI_MODEL=openai/gpt-oss-120b       # optional, this is the default
-
-# Only needed for send-test.js
-WHATSAPP_TEST_RECIPIENT=91XXXXXXXXXX
+WHATSAPP_PHONE_NUMBER_ID=...
+WHATSAPP_ACCESS_TOKEN=...
+WHATSAPP_WEBHOOK_VERIFY_TOKEN=any_secret_you_choose
+GRAPH_API_VERSION=v21.0
+GROQ_API_KEY=...
+ADMIN_WHATSAPP_NUMBER=91XXXXXXXXXX   # optional: enables #pause / #resume
+BUSINESS=manishai                    # optional: file in business/
+AI_MODEL=openai/gpt-oss-120b         # optional
+PORT=3000                            # optional
 ```
 
-### Environment variables
+**Check credentials:** set `WHATSAPP_TEST_RECIPIENT` and run `node send-test.js`.
 
-| Variable | Required | Description |
-|---|---|---|
-| `WHATSAPP_PHONE_NUMBER_ID` | Yes | Phone number ID from the Meta WhatsApp dashboard |
-| `WHATSAPP_ACCESS_TOKEN` | Yes | Access token used to call the Graph API |
-| `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Yes | Secret string you choose; Meta sends it back during webhook verification |
-| `GRAPH_API_VERSION` | Yes | Graph API version used in the request URL |
-| `GROQ_API_KEY` | Yes | API key for Groq |
-| `ADMIN_WHATSAPP_NUMBER` | No | Number that can send `#pause` / `#resume` (digits only) |
-| `BUSINESS` | No | Name of the file in `business/` to load (default: `manishai`) |
-| `AI_MODEL` | No | Groq model name (default: `openai/gpt-oss-120b`) |
-| `PORT` | No | Server port (default: `3000`) |
-| `WHATSAPP_TEST_RECIPIENT` | Only for `send-test.js` | Number that receives the test message |
+**Connect Meta:** in the dashboard, go to *WhatsApp → Configuration → Webhook*. Set the callback URL to `https://your-domain/webhook`, enter your verify token, and subscribe to the **messages** field.
 
 ---
 
-## Running
+## 🔌 Endpoints & Commands
 
-```bash
-npm start        # node server.js
-npm run dev      # node --watch server.js (auto-restart on changes)
-```
-
-Check that it's up:
-
-```bash
-curl http://localhost:3000/
-# {"success":true,"message":"WhatsApp AI Agent backend is running!"}
-```
-
-### Verify your WhatsApp credentials
-
-```bash
-node send-test.js
-```
-
-This sends a single test message to `WHATSAPP_TEST_RECIPIENT`, so you can confirm your token and phone number ID work before wiring up the webhook.
-
-### Connect the webhook to Meta
-
-1. Deploy the server (or expose it with a tunnel) so it has a public HTTPS URL.
-2. In the Meta developer dashboard, open **WhatsApp → Configuration → Webhook**.
-3. Set the callback URL to `https://your-domain/webhook` and the verify token to the value of `WHATSAPP_WEBHOOK_VERIFY_TOKEN`.
-4. Subscribe to the **messages** field.
-5. Send a message to your WhatsApp number. The bot should reply.
-
----
-
-## Endpoints
-
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/` | Health check |
-| `GET` | `/webhook` | Meta webhook verification handshake |
-| `POST` | `/webhook` | Receives WhatsApp messages and status updates |
-| `GET` | `/privacy` | Privacy Policy page |
-| `GET` | `/terms` | Terms of Service page |
-| `GET` | `/data-deletion` | Data deletion instructions page |
-
----
-
-## Admin commands
-
-Send these from the number set in `ADMIN_WHATSAPP_NUMBER`:
-
-| Command | Effect |
+| Route | Purpose |
 |---|---|
-| `#pause` | Stops automatic replies to everyone |
-| `#resume` | Turns automatic replies back on |
+| `GET /` | Health check |
+| `GET` / `POST /webhook` | Meta verification / incoming messages |
+| `GET /privacy` · `/terms` · `/data-deletion` | Compliance pages |
 
-> The paused state is held in memory and resets to "active" when the server restarts.
+| Admin command | Effect |
+|---|---|
+| `#pause` | Stops automatic replies for everyone |
+| `#resume` | Turns them back on |
 
 ---
 
-## Customizing for a new business
-
-All business-specific content lives in one file. To set up a new client:
+## 🛠️ Set Up a New Business
 
 1. Copy `business/manishai.js` to `business/yourclient.js`.
-2. Edit it:
-   - **Identity**: `name`, `owner`, `representing`
-   - **Language**: default language and English style (`indian`, `uk`, or `us`)
-   - **Knowledge**: `about` and `services`
-   - **Scenarios**: rules for handling different kinds of people (for example, potential customers vs. recruiters)
-   - **Examples**: sample replies that set the tone
-   - **Memory**: `maxMessages` and `ttlHours`
-   - **Reply delay**: `baseMs`, `perCharMs`, `maxMs`, `jitterMs`
-   - **Legal pages**: contact email, hosting provider, governing law
-3. Set `BUSINESS=yourclient` in `.env` and restart.
+2. Edit identity, language, `about` and `services`, scenarios, example replies, memory (`maxMessages`, `ttlHours`), reply delay and legal-page details.
+3. Set `BUSINESS=yourclient` and restart.
 
-The reply delay is computed as `baseMs + (reply length × perCharMs)`, capped at `maxMs`, plus or minus `jitterMs`.
+Reply delay = `baseMs + length × perCharMs`, capped at `maxMs`, ± `jitterMs`.
 
 ---
 
-## Tech stack
+## ⚠️ Limitations
 
-- **Runtime:** Node.js
-- **Server:** Express 5
-- **AI:** Groq SDK (`groq-sdk`)
-- **Messaging:** WhatsApp Business Cloud API (Meta Graph API)
-- **Config:** `dotenv`
-- **HTTP (test script):** `axios`
+- **In-RAM state:** chat history and paused state reset on restart
+- **Text only:** images and voice notes are ignored
+- **No signature check yet:** `X-Hub-Signature-256` is not verified
+- **Single process:** memory isn't shared across instances
 
----
+## 🗺️ Roadmap
 
-## Current limitations
-
-- **Memory is in-RAM only.** Conversation history and the paused state are lost on restart. Use a database or Redis if you need persistence.
-- **Text messages only.** Images, voice notes, and other media are ignored.
-- **No webhook signature check.** Incoming requests are not verified against Meta's `X-Hub-Signature-256` header yet.
-- **Single process.** In-memory state doesn't carry across multiple server instances.
-
-## Roadmap ideas
-
-- Persistent storage for chat history
-- Webhook signature verification
-- Handoff to a human agent
-- Voice note and image support
-- Appointment-booking and lead-capture flows
+- [ ] Persistent storage for chat history
+- [ ] Webhook signature verification
+- [ ] Human handoff
+- [ ] Voice note and image support
+- [ ] Lead capture, bookings and follow-ups
 
 ---
 
-## Author
+<div align="center">
 
-Built by **Manish Kumar** · [Portfolio](https://devmanishhh.vercel.app/) · [GitHub](https://github.com/ManishMandrai)
+Built by **Manish Kumar** · [manishai.xyz](https://manishai.xyz) · [Portfolio](https://devmanishhh.vercel.app/) · [GitHub](https://github.com/ManishMandrai)
+
+</div>
